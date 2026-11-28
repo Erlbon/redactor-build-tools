@@ -37,6 +37,8 @@ def test_mentions_that_are_not_a_requirement_do_not_stop_it():
     assert venv_sync.asks_for_redactor_common("pyproject.toml", 'dependencies = [\n    "redactor-common>=1",\n]\n')
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="a POSIX venv's python is a symlink that still starts with a "
+                                                    "wrong 'home'; the broken-venv case is the Windows one")
 def test_a_venv_whose_python_no_longer_starts_is_made_again(tmp_path):
     """2026-11-28: after a Python upgrade the old venv's python cannot start, and a pip install cannot repair that."""
     (tmp_path / "requirements.txt").write_text("# nothing pinned\n", encoding="utf-8")
