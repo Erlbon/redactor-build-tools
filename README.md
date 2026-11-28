@@ -39,11 +39,14 @@ Usage:
 ```bash
 ./linux-build/build.sh /c/Dev/videoredactor videoredactor.spec
 ./linux-build/build.sh /c/Dev/mp3redactor mp3redactor.spec --test   # also runs pytest first
+./linux-build/package.sh /c/Dev/cbzredactor cbzredactor "The ƆBZ Redactor"   # -> dist-linux/cbzredactor-linux-x86_64.tar.gz
 ```
 
-Output lands in the app repo's own `dist/`, same layout as a normal
-Windows PyInstaller build — just a Linux ELF binary instead of a
-`.exe`. Each `.spec`'s `icon="assets/icon.ico"` is simply ignored on
+Output lands in the app repo's `dist-linux/` (work files in
+`build-linux/`), never `dist/` or `build/`, so a Linux build never
+clobbers the Windows one: a single Linux ELF binary instead of a
+`.exe`. **`package.sh`** packs it, with a `README-LINUX.txt`, into the
+release tarball, modes set explicitly. Each `.spec`'s `icon="assets/icon.ico"` is simply ignored on
 Linux (icon embedding is a Windows/Mac-only PyInstaller concept), not
 an error — fine for a first "does it build and run" pass; a real
 Linux release would want its own icon/`.desktop`-file packaging (e.g.
@@ -64,6 +67,12 @@ repo's `.githooks/pre-push` calls it first and runs pytest with the python it pr
   *into* the venv; a shared copy seen through the system packages does not count.
 - **Later runs** only check (about 0.3 s), and reinstall when `requirements.txt` changed or the venv's
   redactor_common is not the pinned version.
+- **A new Python** (an upgrade from 3.12 to 3.13, say): a venv that no longer runs on the Python running the
+  script is deleted and made again, instead of failing on a pip install it cannot repair. Only a folder with a
+  `pyvenv.cfg` is ever deleted.
+- **The pin must be readable:** when `requirements.txt` (or `pyproject.toml`) asks for redactor_common in any
+  form but `redactor_common @ git+https://github.com/Erlbon/redactor_common.git@YYYY-MM-DD-NN`, it stops and says
+  so, rather than skip the version check and let the tests use the shared copy.
 - **Rule:** never `pip install` a repo's requirements into the shared Python. Use the repo's venv:
   `.venv\Scripts\python -m pytest`, `.venv\Scripts\python bump_version.py`.
 - The hooks find this repo next to the main checkout (so a push from a git worktree works too), or
@@ -74,7 +83,7 @@ repo's `.githooks/pre-push` calls it first and runs pytest with the python it pr
   optional packages that happened to be installed on the PC (mp3redactor's exe, 2026-11-26: Pillow, lxml and
   cryptography, 75 MB became 95 MB). Releases are built on the PC since the update framework, so the build
   venv must be as clean as GitHub's runners were. It downloads everything once, then only checks.
-- Tests: `python -m pytest devenv` (three of them make a real venv in a temp folder).
+- Tests: `python -m pytest devenv` (four of them make a real venv in a temp folder).
 
 ## License
 

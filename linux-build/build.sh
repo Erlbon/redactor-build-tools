@@ -17,9 +17,10 @@
 #   ./build.sh /c/Dev/videoredactor videoredactor.spec
 #   ./build.sh /c/Dev/mp3redactor mp3redactor.spec --test
 #
-# Output lands in <path-to-app-repo>/dist/, same layout as a normal
-# Windows PyInstaller build -- just a Linux ELF binary instead of a
-# .exe. Note: each .spec's icon="assets/icon.ico" is simply ignored by
+# Output lands in <path-to-app-repo>/dist-linux/ (work files in
+# build-linux/), never dist/ or build/, so it never clobbers the Windows
+# build -- a single Linux ELF binary instead of a .exe. package.sh then
+# packs it into the release tarball. Note: each .spec's icon="assets/icon.ico" is simply ignored by
 # PyInstaller on Linux (icon embedding is a Windows/Mac-only concept),
 # not an error -- fine for a first "does it build and run" pass; a
 # real Linux release would want its own icon/.desktop-file packaging
@@ -49,9 +50,12 @@ fi
 BUILD_CMD="$BUILD_CMD && pyinstaller --noconfirm --distpath dist-linux --workpath build-linux $SPEC_FILE"
 # The container runs as root; on a Linux host (e.g. GitHub Actions) that
 # would leave root-owned files the next step (package.sh) can't touch.
-# Hand everything the build wrote back to the calling user. (A no-op on
-# Docker Desktop for Windows, whose bind mounts ignore ownership.)
-BUILD_CMD="$BUILD_CMD && chown -R $(id -u):$(id -g) /src"
+# Hand everything the build wrote back to the calling user, also when
+# the tests or PyInstaller failed (2026-11-28: with a plain `&&` a failed
+# build left root-owned build-linux/ and caches behind), and keep the
+# build's own exit code. (A no-op on Docker Desktop for Windows, whose
+# bind mounts ignore ownership.)
+BUILD_CMD="( $BUILD_CMD ); rc=\$?; chown -R $(id -u):$(id -g) /src; exit \$rc"
 
 echo "==> Building $SPEC_FILE against $REPO_PATH..."
 # MSYS_NO_PATHCONV=1 stops Git Bash on Windows from "helpfully"

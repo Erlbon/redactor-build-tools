@@ -1,5 +1,6 @@
-"""Tests for venv_sync.py. The last two make a real venv in tmp_path (a few seconds); none needs the network."""
+"""Tests for venv_sync.py. Four of them make a real venv (one of them twice) in tmp_path (a few seconds each); none needs the network."""
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -17,6 +18,46 @@ def test_reads_the_pin_from_requirements_and_pyproject_lines():
     line = '    "redactor_common @ git+https://github.com/Erlbon/redactor_common.git@2026-10-25-01",   # pin a tag'
     assert venv_sync.pinned_tag(line) == "2026-10-25-01"
     assert venv_sync.pinned_tag("PyQt6>=6.6\n") is None
+
+
+def test_a_pin_in_another_form_stops_instead_of_turning_the_check_off(tmp_path):
+    for line in ("redactor-common @ git+https://github.com/Erlbon/redactor_common.git@2026-11-04-02",   # the dash spelling
+                 "redactor_common @ git+https://github.com/Erlbon/redactor_common@2026-11-04-02",       # no .git
+                 "redactor_common>=2026.11"):                                                        # not a tag pin
+        (tmp_path / "requirements.txt").write_text("PyQt6>=6.6\n" + line + "\n", encoding="utf-8")
+        with pytest.raises(SystemExit, match="cannot be checked"):
+            venv_sync.sync(tmp_path)
+        assert not (tmp_path / ".venv").exists()                # it stops before making anything
+
+
+def test_mentions_that_are_not_a_requirement_do_not_stop_it():
+    assert not venv_sync.asks_for_redactor_common("requirements.txt", "# redactor_common (2026-11-27#04) refuses...\nPyQt6\n")
+    own = 'name = "redactor_common"\npackages = ["redactor_common"]\n[tool.x]\nredactor_common = "."\n'   # redactor_common's own
+    assert not venv_sync.asks_for_redactor_common("pyproject.toml", own)
+    assert venv_sync.asks_for_redactor_common("pyproject.toml", 'dependencies = [\n    "redactor-common>=1",\n]\n')
+
+
+def test_a_venv_whose_python_no_longer_starts_is_made_again(tmp_path):
+    """2026-11-28: after a Python upgrade the old venv's python cannot start, and a pip install cannot repair that."""
+    (tmp_path / "requirements.txt").write_text("# nothing pinned\n", encoding="utf-8")
+    py = venv_sync.sync(tmp_path)
+    cfg = tmp_path / ".venv" / "pyvenv.cfg"
+    gone = tmp_path / "uninstalled-python"
+    cfg.write_text(re.sub(r"(?m)^home = .*$", lambda _: "home = " + str(gone), cfg.read_text(encoding="utf-8")),
+                   encoding="utf-8")                          # as if its base Python had been uninstalled
+    assert venv_sync.python_version(py) is None
+    assert venv_sync.sync(tmp_path) == py
+    assert venv_sync.python_version(py) == sys.version
+    assert str(gone) not in cfg.read_text(encoding="utf-8")
+
+
+def test_a_folder_that_is_not_a_venv_is_never_deleted(tmp_path):
+    (tmp_path / "requirements.txt").write_text("# nothing pinned\n", encoding="utf-8")
+    (tmp_path / ".venv").mkdir()
+    (tmp_path / ".venv" / "mine.txt").write_text("keep", encoding="utf-8")
+    with pytest.raises(SystemExit, match="not deleted"):
+        venv_sync.sync(tmp_path)
+    assert (tmp_path / ".venv" / "mine.txt").is_file()
 
 
 def test_a_tag_becomes_the_version_pip_reports():

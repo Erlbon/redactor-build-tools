@@ -8,8 +8,11 @@ is repaired before the tests run and nobody has to remember to reinstall.
 What it does, in <repo>:
 - makes .venv if it is missing (with --system-site-packages: PyQt6 and the other big packages come from the shared Python,
   so a venv is small and quick to make; redactor_common itself is always installed INTO the venv, never borrowed);
+- makes it again when it no longer runs on the Python running this script (2026-11-28: after an upgrade from 3.12 to 3.13
+  the old venv could not start, and a pip install cannot repair that);
 - reads the pin `redactor_common @ git+https://github.com/Erlbon/redactor_common.git@YYYY-MM-DD-NN` from requirements.txt
-  (or pyproject.toml when there is no requirements.txt);
+  (or pyproject.toml when there is no requirements.txt), and stops when the file asks for redactor_common in any other
+  form: without a readable pin nothing could check the version, and the tests would quietly use the shared copy;
 - installs the requirements again only when the requirement file changed or the venv's own redactor_common is not the pinned
   version; otherwise it costs one quick version check;
 - prints the venv's python (forward slashes) on stdout. Messages go to stderr.
@@ -30,11 +33,17 @@ Usage (from build_exe.bat):  python <tools>/devenv/venv_sync.py --build <repo>
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 PIN = re.compile(r"redactor_common\s*@\s*git\+https://github\.com/Erlbon/redactor_common\.git@(\d{4}-\d{2}-\d{2}-\d{2})")
+# A line that asks for redactor_common at all, pinned or not (comments stripped first). In pyproject.toml only a quoted
+# dependency string counts, so redactor_common's own `name = "redactor_common"` and `redactor_common = "."` do not.
+WANTS_RC = {"requirements.txt": re.compile(r"^\s*redactor[-_.]common\b", re.I),
+            "pyproject.toml": re.compile(r"""^\s*["']redactor[-_.]common\b(?!["'])""", re.I)}
+VERSION_PROBE = "import sys; print(sys.version)"
 STAMP = "redactor-venv.json"
 TEST_VENV = ".venv"           # tests: the shared Python's packages seen through --system-site-packages
 BUILD_VENV = ".venv-build"    # builds: nothing but the requirements (and PyInstaller)
@@ -54,6 +63,12 @@ def pinned_tag(text):
     """The redactor_common tag a requirement file pins, such as '2026-11-04-02', or None."""
     found = PIN.search(text)
     return found.group(1) if found else None
+
+
+def asks_for_redactor_common(name, text):
+    """True when the requirement file <name> lists redactor_common as a requirement (whether or not the pin is readable)."""
+    pattern = WANTS_RC.get(name)
+    return bool(pattern) and any(pattern.match(line.split("#", 1)[0]) for line in text.splitlines())
 
 
 def version_of_tag(tag):
@@ -96,6 +111,27 @@ def own_redactor_common(py, venv):
     return version
 
 
+def python_version(py):
+    """sys.version of the python at <py>, or None when it does not start (its base Python was uninstalled, say)."""
+    try:
+        out = subprocess.run([str(py), "-c", VERSION_PROBE], capture_output=True, text=True)
+    except OSError:
+        return None
+    return out.stdout.strip() if out.returncode == 0 else None
+
+
+def remove_venv(venv, why):
+    """Delete <venv> so it is made again. Only a folder that is a venv (has pyvenv.cfg) is ever deleted."""
+    if not (venv / "pyvenv.cfg").is_file():
+        raise SystemExit("venv_sync: %s %s, but it has no pyvenv.cfg, so it is not deleted. Remove it by hand." % (venv, why))
+    say("remaking %s: %s" % (venv.name, why))
+    try:
+        shutil.rmtree(venv)
+    except OSError as e:
+        raise SystemExit("venv_sync: could not delete %s (%s). Close whatever uses it (an editor, a running test) and try again."
+                         % (venv, e))
+
+
 def run(cmd):
     done = subprocess.run([str(c) for c in cmd])
     if done.returncode != 0:
@@ -106,14 +142,27 @@ def sync(repo, base_python=sys.executable, build=False):
     """Make <repo>/.venv (build: <repo>/.venv-build, without the shared packages) right and return its python."""
     repo = Path(repo).resolve()
     venv = repo / (BUILD_VENV if build else TEST_VENV)
+    req = requirement_file(repo)
+    req_text = req.read_text(encoding="utf-8") if req else ""
+    tag = pinned_tag(req_text)
+    if tag is None and req is not None and asks_for_redactor_common(req.name, req_text):
+        raise SystemExit("venv_sync: %s asks for redactor_common, but not in the form 'redactor_common @ "
+                         "git+https://github.com/Erlbon/redactor_common.git@YYYY-MM-DD-NN', so its version cannot be "
+                         "checked. Write the pin in that form." % req)
+    want = version_of_tag(tag) if tag else None
     py = venv_python(venv)
+    if py.exists() or venv.exists():
+        # A venv runs on the Python that made it. If that Python is gone or is not the one running this script (an
+        # upgrade from 3.12 to 3.13, say), a pip install cannot fix it: the venv has to be made again.
+        base = sys.version if base_python == sys.executable else python_version(base_python)
+        have = python_version(py) if py.exists() else None
+        if have != base:
+            remove_venv(venv, "its Python does not start" if have is None else
+                        "it runs Python %s, this is %s" % (have.split()[0], (base or "?").split()[0]))
     if not py.exists():
         say("making %s%s" % (venv, " (clean: the first time it downloads every requirement)" if build else ""))
         run([base_python, "-m", "venv", venv] if build else [base_python, "-m", "venv", "--system-site-packages", venv])
         py = venv_python(venv)
-    req = requirement_file(repo)
-    tag = pinned_tag(req.read_text(encoding="utf-8")) if req else None
-    want = version_of_tag(tag) if tag else None
     stamp_path = venv / STAMP
     try:
         stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
