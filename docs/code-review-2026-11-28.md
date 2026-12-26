@@ -1,6 +1,6 @@
 # Code review, 2026-11-28 (main at 5956c03, clean tree)
 
-A read-only code review of redactor-build-tools: `devenv/venv_sync.py` and its tests, and `linux-build/` (Dockerfile, `build.sh`, `package.sh`). Nothing was changed. The answers go on the decision page (one card per finding, Yes / No / Later); this file holds the same findings and reasons.
+A read-only code review of redactor-build-tools: `devenv/venv_sync.py` and its tests, and `linux-build/` (Dockerfile, `build.sh`, `package.sh`). Nothing was changed.
 
 **How it was checked.** Read every tracked file, and the callers in the app repos (`.githooks/pre-push` and `build_exe.bat` in cbz, epub, mp3, video and folder Redactor, which all pin redactor_common in `requirements.txt`). Ran `python -m pytest devenv`: 8 passed in 38 s. The Docker scripts were read, not run (no build was started).
 
@@ -8,7 +8,7 @@ A read-only code review of redactor-build-tools: `devenv/venv_sync.py` and its t
 
 **Effort:** small = under 2 minutes of work, medium = up to 10, large = more than 10.
 
-**Answers (Erlend, 2026-11-28):** 1, 2, 3, 4 and 6 Yes, done in the commit that adds this file. 5 Later: still open.
+**Answers (2026-11-28):** 1, 2, 3, 4 and 6 Yes, done in the commit that adds this file. 5 Later: still open.
 
 **Overall.** Small, tidy and well commented. `venv_sync.py` does what it promises for the everyday case. The real weak spots are two failure paths: a Python upgrade that leaves the venvs pointing at a gone interpreter, and a failed Linux build that leaves root-owned files on a Linux host. The rest is a silent fallback and stale docs.
 

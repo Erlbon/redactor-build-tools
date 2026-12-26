@@ -24,7 +24,7 @@
 # PyInstaller on Linux (icon embedding is a Windows/Mac-only concept),
 # not an error -- fine for a first "does it build and run" pass; a
 # real Linux release would want its own icon/.desktop-file packaging
-# on top of this (see the redactor-family-cross-platform-port notes).
+# on top of this.
 
 set -euo pipefail
 
@@ -40,7 +40,7 @@ REPO_PATH="$(cd "$1" && pwd)"
 SPEC_FILE="$2"
 RUN_TESTS="${3:-}"
 
-echo "==> Building toolchain image ($IMAGE_NAME)..."
+echo "==> Building the Docker image ($IMAGE_NAME)..."
 docker build -t "$IMAGE_NAME" "$SCRIPT_DIR"
 
 BUILD_CMD="pip install -r requirements.txt"
@@ -57,7 +57,7 @@ BUILD_CMD="$BUILD_CMD && pyinstaller --noconfirm --distpath dist-linux --workpat
 # bind mounts ignore ownership.)
 BUILD_CMD="( $BUILD_CMD ); rc=\$?; chown -R $(id -u):$(id -g) /src; exit \$rc"
 
-echo "==> Building $SPEC_FILE against $REPO_PATH..."
+echo "==> Building $SPEC_FILE in $REPO_PATH..."
 # MSYS_NO_PATHCONV=1 stops Git Bash on Windows from "helpfully"
 # reinterpreting the container-side /src path as a Windows path --
 # without it, -v "$REPO_PATH:/src" can silently mangle into something
@@ -69,4 +69,4 @@ MSYS_NO_PATHCONV=1 docker run --rm \
     "$IMAGE_NAME" \
     bash -c "$BUILD_CMD"
 
-echo "==> Done. Output in ${REPO_PATH}/dist-linux/"
+echo "==> Done. The program is in ${REPO_PATH}/dist-linux/"
