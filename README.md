@@ -1,91 +1,92 @@
 # redactor-build-tools
 
-Cross-machine build tooling for the "Redactor" family (cbzredactor,
-epubredactor, mp3redactor, videoredactor — see
-[erlbon.github.io](https://erlbon.github.io) and each app's own repo).
+Build and test tools for the Redactor apps: cbzredactor, epubredactor, mp3redactor and videoredactor.
+The apps themselves are on [erlbon.github.io](https://erlbon.github.io).
 
-Split out from `C:\Dev\_shared-tools` deliberately: that folder holds
-genuinely machine-local setup (a manually-placed `upx.exe` binary,
-release scripts with local absolute paths) that has no business in git.
-This repo holds the opposite — small, portable, plain-text tooling with
-no reason to be copied by hand between machines.
+| Folder | What it does |
+|---|---|
+| `linux-build/` | Builds the Linux program of an app, on any computer that has Docker. |
+| `devenv/` | Gives each app its own Python environment for tests and for builds. |
 
-## `linux-build/`
+Clone this repository into the same folder as the app repositories.
+The tools of the apps look for it there, or where the `REDACTOR_BUILD_TOOLS` environment variable points.
 
-Docker-based toolchain for building a Linux executable of any of the
-four apps, from Windows (or anywhere with Docker), without needing a
-physical Linux machine. See [[redactor-family-cross-platform-port]] in
-project memory for the fuller Linux/Mac porting context this exists
-for — this repo is the concrete first piece of that, since Linux is
-the cheapest platform to start with (no code-signing tax, no hardware
-purchase, and `WSL2`/Docker on Windows already provide a real Linux
-environment).
+## Build a Linux program
 
-- **`Dockerfile`** — one shared image for all four apps: Python +
-  PyInstaller + the system libraries PyQt6's bundled Qt needs at
-  runtime. Pinned to Ubuntu 22.04 for a deliberately conservative
-  glibc floor (glibc is forward-compatible only — a binary built on a
-  newer base won't run on an older user's system).
-- **`build.sh`** — bind-mounts a given app repo into the image and
-  runs `pip install -r requirements.txt` + `pyinstaller <spec>` inside
-  it. No app source is ever baked into the image, so editing code
-  never requires a rebuild — only re-running the script.
+You need [Docker Desktop](https://www.docker.com/products/docker-desktop/), or Docker on Linux. Docker must be running.
+On Windows, use Git Bash.
 
-**Requires Docker Desktop installed and running.** Not yet installed
-on every machine this project gets worked from — check before
-assuming it's available.
+1. Build the app. Add `--test` to run the tests of the app first.
 
-Usage:
+   ```bash
+   ./linux-build/build.sh ../mp3redactor mp3redactor.spec --test
+   ```
+
+2. Pack the program for a release. The last part is the name that users see.
+
+   ```bash
+   ./linux-build/package.sh ../mp3redactor mp3redactor "The MP3 Redactor"
+   ```
+
+The results are in the folder of the app:
+
+| File | What it is |
+|---|---|
+| `dist-linux/<app>` | The program, one file |
+| `dist-linux/<app>-linux-x86_64.tar.gz` | The release file: the program and a `README-LINUX.txt` |
+
+The Linux build uses only `dist-linux/` and `build-linux/`. It does not change the Windows build in `dist/` and `build/`.
+
+### How it works
+
+- **One image for all the apps.** The `Dockerfile` has Python 3.12, PyInstaller, pytest and the system libraries that Qt needs.
+- **Ubuntu 22.04.** A program built on a newer system does not start on an older one. Programs from this image need glibc 2.35 or newer.
+- **No app code in the image.** `build.sh` opens the app folder inside the container. After a code change, run the script again. The image stays the same.
+- **No program icon.** PyInstaller ignores the `icon` line of the `.spec` file on Linux. This is not an error.
+
+## Test each app in its own environment
+
+`devenv/venv_sync.py` makes a `.venv` folder in an app repository and prints the path of its Python.
+The `.venv` has exactly the version of [redactor_common](https://github.com/Erlbon/redactor_common) that the app asks for.
+
 ```bash
-./linux-build/build.sh /c/Dev/videoredactor videoredactor.spec
-./linux-build/build.sh /c/Dev/mp3redactor mp3redactor.spec --test   # also runs pytest first
-./linux-build/package.sh /c/Dev/cbzredactor cbzredactor "The ƆBZ Redactor"   # -> dist-linux/cbzredactor-linux-x86_64.tar.gz
+PY="$(python ../redactor-build-tools/devenv/venv_sync.py .)" && "$PY" -m pytest
 ```
 
-Output lands in the app repo's `dist-linux/` (work files in
-`build-linux/`), never `dist/` or `build/`, so a Linux build never
-clobbers the Windows one: a single Linux ELF binary instead of a
-`.exe`. **`package.sh`** packs it, with a `README-LINUX.txt`, into the
-release tarball, modes set explicitly. Each `.spec`'s `icon="assets/icon.ico"` is simply ignored on
-Linux (icon embedding is a Windows/Mac-only PyInstaller concept), not
-an error — fine for a first "does it build and run" pass; a real
-Linux release would want its own icon/`.desktop`-file packaging (e.g.
-via an AppImage) on top of this.
+The `pre-push` hook of each app runs this command. Thus the tests always use the correct version.
 
-## `devenv/`: each repo tests in its own `.venv`
+> [!IMPORTANT]
+> Do not install the requirements of an app into the shared Python with `pip install`.
+> The apps use different versions of redactor_common, and one app then breaks the tests of the others.
+> Use the environment of the app: `.venv\Scripts\python -m pytest`.
 
-`devenv/venv_sync.py` gives a repo its own `.venv`, holding exactly the redactor_common its pin names
-(`requirements.txt`, or `pyproject.toml` when there is none), and prints that venv's python. Every
-repo's `.githooks/pre-push` calls it first and runs pytest with the python it prints:
+- **First run:** makes `.venv` and installs the requirements. This takes about 30 seconds. PyQt6 and other large packages come from the shared Python.
+- **Later runs:** check the version in less than a second. They install again only if the requirements changed or the version is wrong.
+- **New Python version:** the script deletes the old `.venv` and makes a new one. It deletes only a folder that has a `pyvenv.cfg` file.
+- **The version must be readable.** If the requirement has another form than this one, the script stops and tells you:
 
-    PY="$(python ../redactor-build-tools/devenv/venv_sync.py .)" && "$PY" -m pytest
+  ```
+  redactor_common @ git+https://github.com/Erlbon/redactor_common.git@YYYY-MM-DD-NN
+  ```
 
-- **Why:** on 2026-11-04 all repos tested against one shared install of redactor_common while they were
-  pinned to different tags; installing one repo's pin broke three other repos' pushes in one evening.
-- **First run** makes `.venv` (with `--system-site-packages`, so PyQt6 and the other big packages come
-  from the shared Python) and installs the requirements: about 30 s. redactor_common itself always goes
-  *into* the venv; a shared copy seen through the system packages does not count.
-- **Later runs** only check (about 0.3 s), and reinstall when `requirements.txt` changed or the venv's
-  redactor_common is not the pinned version.
-- **A new Python** (an upgrade from 3.12 to 3.13, say): a venv that no longer runs on the Python running the
-  script is deleted and made again, instead of failing on a pip install it cannot repair. Only a folder with a
-  `pyvenv.cfg` is ever deleted.
-- **The pin must be readable:** when `requirements.txt` (or `pyproject.toml`) asks for redactor_common in any
-  form but `redactor_common @ git+https://github.com/Erlbon/redactor_common.git@YYYY-MM-DD-NN`, it stops and says
-  so, rather than skip the version check and let the tests use the shared copy.
-- **Rule:** never `pip install` a repo's requirements into the shared Python. Use the repo's venv:
-  `.venv\Scripts\python -m pytest`, `.venv\Scripts\python bump_version.py`.
-- The hooks find this repo next to the main checkout (so a push from a git worktree works too), or
-  where `REDACTOR_BUILD_TOOLS` points. Clone it next to the app repos.
-- **Builds use a second venv, `.venv-build`** (`venv_sync.py --build .`, called by each app's `build_exe.bat`):
-  made *without* `--system-site-packages`, so it sees neither the shared Python's packages nor the user's own
-  site-packages, only the requirements and PyInstaller. Through the test `.venv`, PyInstaller also bundled
-  optional packages that happened to be installed on the PC (mp3redactor's exe, 2026-11-26: Pillow, lxml and
-  cryptography, 75 MB became 95 MB). Releases are built on the PC since the update framework, so the build
-  venv must be as clean as GitHub's runners were. It downloads everything once, then only checks.
-- Tests: `python -m pytest devenv` (four of them make a real venv in a temp folder).
+  The script reads `requirements.txt`. If there is none, it reads `pyproject.toml`.
 
-## License
+### The environment for builds
 
-No license file yet — this is internal tooling, not a distributed
-product. Treat as all-rights-reserved until that's revisited.
+`venv_sync.py --build .` makes a second environment, `.venv-build`. The `build_exe.bat` of each app uses it.
+
+This environment does not see the packages of the shared Python.
+Otherwise, PyInstaller also puts packages into the program that the app does not need. For mp3redactor, that was 95 MB in place of 75 MB.
+The first run downloads all the packages.
+
+## Test these tools
+
+```bash
+python -m pytest devenv
+```
+
+Some of the tests make a real environment in a temporary folder.
+
+## Licence
+
+This repository has no licence file. All rights are reserved.

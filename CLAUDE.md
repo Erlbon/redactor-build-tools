@@ -1,6 +1,6 @@
 # redactor-build-tools
 
-Cross-machine, git-tracked build tooling for the Redactor family (cbzredactor, epubredactor, mp3redactor, videoredactor). Currently one piece: a Docker-based Linux build toolchain. Split out from the machine-local `_shared-tools` folder (release scripts, a hand-placed `upx.exe`) deliberately — this repo holds only small, portable, plain-text tooling with no reason to be copied by hand between machines.
+Cross-machine, git-tracked build tooling for the Redactor family (cbzredactor, epubredactor, mp3redactor, videoredactor). Two pieces: a Docker-based Linux build toolchain (`linux-build/`) and the per-repo test and build environments (`devenv/`). This repo holds only small, portable, plain-text tooling with no reason to be copied by hand between machines.
 
 ## Commands
 - Build a Linux binary of an app: `./linux-build/build.sh /c/Dev/<app> <app>.spec` (add `--test` to run `pytest` first) -> `<app>/dist-linux/<app>`
@@ -9,6 +9,7 @@ Cross-machine, git-tracked build tooling for the Redactor family (cbzredactor, e
 - Requires Docker Desktop installed and running — not yet installed on every machine this is worked from; check before assuming it's available.
 
 ## Layout
+`devenv/venv_sync.py` (makes `.venv` for tests and, with `--build`, `.venv-build` for the exe, each with the pinned redactor_common), `devenv/test_venv_sync.py`.
 `linux-build/Dockerfile` (one shared image: Ubuntu 22.04 for a conservative glibc floor, Python 3.12 from deadsnakes in /opt/venv -- same Python as the Windows releases -- PyInstaller, pytest, and the system libraries PyQt6's bundled Qt needs), `linux-build/build.sh` (bind-mounts the given app repo into the image and runs `pip install` + `pyinstaller` inside it — no app source is baked into the image, so a rebuild is never needed after an app code change, only a re-run).
 
 ## Domain notes

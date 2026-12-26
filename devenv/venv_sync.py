@@ -123,7 +123,7 @@ def python_version(py):
 def remove_venv(venv, why):
     """Delete <venv> so it is made again. Only a folder that is a venv (has pyvenv.cfg) is ever deleted."""
     if not (venv / "pyvenv.cfg").is_file():
-        raise SystemExit("venv_sync: %s %s, but it has no pyvenv.cfg, so it is not deleted. Remove it by hand." % (venv, why))
+        raise SystemExit("venv_sync: %s %s, but it has no pyvenv.cfg, so it was not deleted. Delete it yourself, then try again." % (venv, why))
     say("remaking %s: %s" % (venv.name, why))
     try:
         shutil.rmtree(venv)
@@ -135,7 +135,7 @@ def remove_venv(venv, why):
 def run(cmd):
     done = subprocess.run([str(c) for c in cmd])
     if done.returncode != 0:
-        raise SystemExit("venv_sync: failed (exit %d): %s" % (done.returncode, " ".join(str(c) for c in cmd)))
+        raise SystemExit("venv_sync: this command failed (exit code %d): %s" % (done.returncode, " ".join(str(c) for c in cmd)))
 
 
 def sync(repo, base_python=sys.executable, build=False):
